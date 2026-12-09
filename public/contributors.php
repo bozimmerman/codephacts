@@ -16,6 +16,7 @@
  */
 $config = require __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'conphig.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . '/db.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'contributor_aliases.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'estimation_functions.php';
 
 $statsColumnsMap = require __DIR__ . DIRECTORY_SEPARATOR . 'stats_columns_map.php';
@@ -29,7 +30,12 @@ if (!preg_match('/^[a-z_]+$/', $metricColumn))
 try
 {
     $pdo = getDatabase($config);
-    $selectedContributor = isset($_GET['contributor']) ? $_GET['contributor'] : 'ALL';
+    $contributorAliases = contributor_alias_load($pdo);
+    $selectedContributor = (isset($_GET['contributor']) && is_string($_GET['contributor'])) ? trim($_GET['contributor']) : 'ALL';
+    if ($selectedContributor === '')
+        $selectedContributor = 'ALL';
+    if ($selectedContributor !== 'ALL')
+        $selectedContributor = contributor_alias_resolve($selectedContributor, $contributorAliases);
     
     $contributorStmt = $pdo->query("
         SELECT DISTINCT commit_user
@@ -37,15 +43,21 @@ try
         WHERE commit_user IS NOT NULL AND commit_user != '' AND processing_state = 'done'
         ORDER BY commit_user
     ");
-    $allContributors = $contributorStmt->fetchAll(PDO::FETCH_COLUMN);
+    $rawContributors = $contributorStmt->fetchAll(PDO::FETCH_COLUMN);
+    $contributorGroups = contributor_alias_group($rawContributors, $contributorAliases);
+    $allContributors = array_keys($contributorGroups);
+
+    if ($selectedContributor !== 'ALL' && !isset($contributorGroups[$selectedContributor]))
+        $selectedContributor = 'ALL';
+
     $contributors = [];
     $allProjects = [];
-    foreach ($allContributors as $user)
+    foreach ($contributorGroups as $canonical => $rawNames)
     {
-        if ($selectedContributor != 'ALL' && $selectedContributor != $user)
+        if ($selectedContributor != 'ALL' && $selectedContributor != $canonical)
             continue;
-        $contributors[$user] = [
-            'contributor' => $user,
+        $contributors[$canonical] = [
+            'contributor' => $canonical,
             'commits' => 0,
             'projects' => [],
             'total_lines_delta' => 0,
@@ -54,6 +66,7 @@ try
             'first_commit' => null,
             'last_commit' => null
         ];
+        $placeholders = implode(',', array_fill(0, count($rawNames), '?'));
         $stmt = $pdo->prepare("
             SELECT
                 c.id,
@@ -65,10 +78,10 @@ try
                 s.{$metricColumn} as metric_value
             FROM {$config['tables']['commits']} c
             INNER JOIN {$config['tables']['statistics']} s ON c.id = s.commit_id
-            WHERE c.commit_user = ? AND c.processing_state = 'done'
-            ORDER BY c.project_id, s.language, c.commit_timestamp ASC
+            WHERE c.commit_user IN ({$placeholders}) AND c.processing_state = 'done'
+            ORDER BY c.project_id, s.language, c.commit_timestamp ASC, c.id ASC
         ");
-        $stmt->execute([$user]);
+        $stmt->execute($rawNames);
         $previousState = [];
         
         while ($commit = $stmt->fetch(PDO::FETCH_ASSOC))
@@ -78,25 +91,25 @@ try
             $key = $projectId . '_' . $language;
             
             $allProjects[$projectId] = true;
-            $contributors[$user]['commits']++;
-            $contributors[$user]['projects'][$projectId] = true;
+            $contributors[$canonical]['commits']++;
+            $contributors[$canonical]['projects'][$projectId] = true;
             
-            if ($contributors[$user]['first_commit'] === null || $commit['commit_timestamp'] < $contributors[$user]['first_commit'])
-                $contributors[$user]['first_commit'] = $commit['commit_timestamp'];
-            if ($contributors[$user]['last_commit'] === null || $commit['commit_timestamp'] > $contributors[$user]['last_commit'])
-                $contributors[$user]['last_commit'] = $commit['commit_timestamp'];
+            if ($contributors[$canonical]['first_commit'] === null || $commit['commit_timestamp'] < $contributors[$canonical]['first_commit'])
+                $contributors[$canonical]['first_commit'] = $commit['commit_timestamp'];
+            if ($contributors[$canonical]['last_commit'] === null || $commit['commit_timestamp'] > $contributors[$canonical]['last_commit'])
+                $contributors[$canonical]['last_commit'] = $commit['commit_timestamp'];
                     
             if (isset($previousState[$key]))
             {
-                $contributors[$user]['total_lines_delta'] += ($commit['total_lines'] - $previousState[$key]['total_lines']);
-                $contributors[$user]['code_lines_delta'] += ($commit['code_lines'] - $previousState[$key]['code_lines']);
-                $contributors[$user]['metric_value_delta'] += ($commit['metric_value'] - $previousState[$key]['metric_value']);
+                $contributors[$canonical]['total_lines_delta'] += ($commit['total_lines'] - $previousState[$key]['total_lines']);
+                $contributors[$canonical]['code_lines_delta'] += ($commit['code_lines'] - $previousState[$key]['code_lines']);
+                $contributors[$canonical]['metric_value_delta'] += ($commit['metric_value'] - $previousState[$key]['metric_value']);
             }
             else
             {
-                $contributors[$user]['total_lines_delta'] += $commit['total_lines'];
-                $contributors[$user]['code_lines_delta'] += $commit['code_lines'];
-                $contributors[$user]['metric_value_delta'] += $commit['metric_value'];
+                $contributors[$canonical]['total_lines_delta'] += $commit['total_lines'];
+                $contributors[$canonical]['code_lines_delta'] += $commit['code_lines'];
+                $contributors[$canonical]['metric_value_delta'] += $commit['metric_value'];
             }
             
             $previousState[$key] = [
@@ -105,10 +118,10 @@ try
                 'metric_value' => $commit['metric_value']
             ];
         }
-        $contributors[$user]['commit_count'] = $contributors[$user]['commits'];
-        $contributors[$user]['project_count'] = count($contributors[$user]['projects']);
-        unset($contributors[$user]['commits']);
-        unset($contributors[$user]['projects']);
+        $contributors[$canonical]['commit_count'] = $contributors[$canonical]['commits'];
+        $contributors[$canonical]['project_count'] = count($contributors[$canonical]['projects']);
+        unset($contributors[$canonical]['commits']);
+        unset($contributors[$canonical]['projects']);
     }
     
     $contributors = array_values($contributors);
@@ -211,8 +224,10 @@ $contributorChartData = [];
 foreach ($topContributors as $contributor)
 {
     $contributorName = $contributor['contributor'];
+    $contributorRawNames = isset($contributorGroups[$contributorName]) ? $contributorGroups[$contributorName] : [$contributorName];
+    $contributorPlaceholders = implode(',', array_fill(0, count($contributorRawNames), '?'));
     
-    // Query across ALL projects for this contributor (not a single project)
+    // Query across ALL projects for this contributor group (not a single project)
     if ($isComplexityMetric) {
         $stmt = $pdo->prepare("
             SELECT
@@ -225,12 +240,12 @@ foreach ($topContributors as $contributor)
                 END as metric_value
             FROM {$config['tables']['commits']} c
             LEFT JOIN {$config['tables']['statistics']} s ON c.id = s.commit_id
-            WHERE c.commit_user = ?
+            WHERE c.commit_user IN ({$contributorPlaceholders})
               AND c.processing_state = 'done'
             GROUP BY c.id, c.project_id, c.commit_timestamp
-            ORDER BY c.project_id, c.commit_timestamp ASC
+            ORDER BY c.project_id, c.commit_timestamp ASC, c.id ASC
         ");
-        $stmt->execute([$contributorName]);
+        $stmt->execute($contributorRawNames);
     } else {
         $stmt = $pdo->prepare("
             SELECT
@@ -239,12 +254,12 @@ foreach ($topContributors as $contributor)
                 COALESCE(SUM(s.{$metricColumn}), 0) as metric_value
             FROM {$config['tables']['commits']} c
             LEFT JOIN {$config['tables']['statistics']} s ON c.id = s.commit_id
-            WHERE c.commit_user = ?
+            WHERE c.commit_user IN ({$contributorPlaceholders})
               AND c.processing_state = 'done'
             GROUP BY c.id, c.project_id, c.commit_timestamp
-            ORDER BY c.project_id, c.commit_timestamp ASC
+            ORDER BY c.project_id, c.commit_timestamp ASC, c.id ASC
         ");
-        $stmt->execute([$contributorName]);
+        $stmt->execute($contributorRawNames);
     }
     
     $commits = $stmt->fetchAll(PDO::FETCH_ASSOC);

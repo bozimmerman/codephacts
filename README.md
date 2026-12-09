@@ -17,7 +17,7 @@ complexity, weighted LOC, and built-in COCOMO/SLIM/Putnam/Function Point cost es
 - **Flexible Exclusions**: Configurable directory exclusions (e.g., `node_modules`, `vendor`)
 - **Code Complexity**: Show Cognitive and Cyclomatic complexity by language and graphed
 - **Code Weights**: Show weighted lines of code, and weighted code 'statement' charts and graphs
-- **Contributors**: Show commits and code statistics broken down by various contributors
+- **Contributors**: Commit and code statistics by contributor, with optional name aliases
 ![Screenshot of project page](images/Screenshot1.png)
 
 ## Installation
@@ -96,6 +96,8 @@ docker run -d \
 ```php
 'admin_password' => 'YourSecurePasswordHere123!',
 ```
+
+Failed admin logins are rate-limited by default; tune `login_throttle` in `conphig.php` only if needed.
 
 ### Database Configuration
 
@@ -193,6 +195,8 @@ php /path/to/codephacts/phactor.php
 - Apply date ranges for historical analysis
 - Export results for reporting
 
+Contributor names can be merged from **Admin → Manage Contributors**. Aliases change displayed names and totals only; stored commits are untouched.
+
 ## Supported Languages
 
 CodePhacts analyzes 30+ programming languages:
@@ -266,19 +270,24 @@ of language expressiveness and productivity factors.
 codephacts/
 ├── admin/              # Admin panel files
 │   ├── auth.php        # Authentication handler
+│   ├── contributors.php # Contributor alias management
 │   ├── edit-project.php # Project editor
 │   ├── index.php       # Admin dashboard
 │   ├── login.php       # Login page
+│   ├── login_throttle.php # Login rate limiting
 │   ├── logout.php      # Logout page
 │   ├── projects.php    # Project management
 │   └── run-update.php  # Manual update viewer
 ├── public/             # Public-facing pages
-│   ├── contributors.php# Contributors page
+│   ├── contributors.php # Contributors page
 │   ├── index.php       # Project listing
 │   ├── languages.php   # Language statistics
 │   ├── project.php     # Individual project view
 │   ├── query.php       # Data query interface
 │   └── style.css       # Stylesheet
+├── data/               # Project images and optional SQLite DB
+├── lib/                # Shared library code
+│   └── contributor_aliases.php # Contributor alias helpers
 ├── rules/              # Language analysis rules
 │   ├── c.php
 │   ├── java.php

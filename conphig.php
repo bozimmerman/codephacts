@@ -36,6 +36,20 @@ return [
         'port' => 8088,
         'host' => 'localhost'
     ],
+
+    // Brute-force protection for the admin login page. Failed attempts are
+    // tracked per client IP; after max_attempts failures inside the window the
+    // client is locked out. Repeated lockouts escalate up to max_lockout_seconds.
+    'login_throttle' => [
+        'enabled'             => true,
+        'max_attempts'        => 5,
+        'window_seconds'      => 900,   // observation window (15 minutes)
+        'lockout_seconds'     => 900,   // first lockout (15 minutes)
+        'max_lockout_seconds' => 3600,  // escalation cap (1 hour)
+        'escalate'            => true,  // double the lockout on repeat offences
+        'trust_proxy'         => false, // true only behind a trusted reverse proxy
+        'state_dir'           => null,  // defaults to system temp
+    ],
     
     "not_code_lines" => ["text", "xml", "json", "css", "html", "properties"],
     "not_code_statements" => [],

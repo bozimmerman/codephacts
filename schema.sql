@@ -66,3 +66,10 @@ CREATE INDEX idx_statistics_project_id ON statistics(project_id);
 CREATE INDEX idx_statistics_commit_id ON statistics(commit_id);
 CREATE INDEX idx_statistics_language ON statistics(language);
 CREATE INDEX idx_statistics_project_language_commit ON statistics(project_id, language, commit_id);
+
+CREATE TABLE IF NOT EXISTS contributor_aliases
+(
+    alias VARCHAR(255) NOT NULL PRIMARY KEY,
+    canonical VARCHAR(255) NOT NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;

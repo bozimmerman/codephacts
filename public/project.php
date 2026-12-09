@@ -16,6 +16,7 @@
  */
 $config = require __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'conphig.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . '/db.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'contributor_aliases.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'estimation_functions.php';
 
 $projectId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
@@ -32,6 +33,7 @@ if (!preg_match('/^[a-z_]+$/', $metricColumn))
 try
 {
     $pdo = getDatabase($config);
+    $contributorAliases = contributor_alias_load($pdo);
     $stmt = $pdo->prepare("SELECT * FROM {$config['tables']['projects']} WHERE id = ?");
     $stmt->execute([$projectId]);
     $project = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -1005,7 +1007,7 @@ $groupedData = groupCommitsByInterval($allCommits, $grouping['intervalDays']);
                         <?php foreach ($commits as $commit): ?>
                             <tr>
                                 <td><?= htmlspecialchars(substr($commit['commit_hash'], 0, 10)) ?></td>
-                                <td><?= htmlspecialchars($commit['commit_user'] ?? 'None') ?></td>
+                                <td><?= htmlspecialchars(($commit['commit_user'] ?? '') === '' ? 'None' : contributor_alias_resolve($commit['commit_user'], $contributorAliases)) ?></td>
                                 <td><?= htmlspecialchars((new DateTime($commit['commit_timestamp']))->format('Y-m-d H:i')) ?></td>
                                 <td><?= number_format($commit['metric_value'] ?? 0) ?></td>
                             </tr>

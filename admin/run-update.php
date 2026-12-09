@@ -97,6 +97,7 @@ $phactorPath = __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'pha
                 <nav>
                     <a href="index.php">Dashboard</a>
                     <a href="projects.php">Manage Projects</a>
+                    <a href="contributors.php">Manage Contributors</a>
                     <a href="../public/index.php">View Public Site</a>
                     <a href="logout.php">Logout</a>
                 </nav>
