@@ -188,8 +188,25 @@ function determineOptimalGrouping($commits, $targetDataPoints = 100)
 {
     if (empty($commits) || count($commits) <= 1)
         return ['interval' => 'day', 'intervalDays' => 1];
-    $firstCommit = strtotime($commits[0]['commit_timestamp']);
-    $lastCommit = strtotime($commits[count($commits) - 1]['commit_timestamp']);
+    // The rows are ordered by project first, so the first and last entries are
+    // not the earliest/latest commits.  Scan for the real span, otherwise a
+    // contributor (or merged alias) with commits in several projects reports a
+    // span of only a few months and the chart degenerates into thousands of
+    // one-pixel buckets.
+    $firstCommit = null;
+    $lastCommit = null;
+    foreach ($commits as $commit)
+    {
+        $timestamp = strtotime($commit['commit_timestamp']);
+        if ($timestamp === false)
+            continue;
+        if ($firstCommit === null || $timestamp < $firstCommit)
+            $firstCommit = $timestamp;
+        if ($lastCommit === null || $timestamp > $lastCommit)
+            $lastCommit = $timestamp;
+    }
+    if ($firstCommit === null)
+        return ['interval' => 'day', 'intervalDays' => 1];
     $totalDays = ceil(($lastCommit - $firstCommit) / 86400);
     if ($totalDays <= $targetDataPoints)
         return ['interval' => 'day', 'intervalDays' => 1];
@@ -202,19 +219,20 @@ function determineOptimalGrouping($commits, $targetDataPoints = 100)
         ['interval' => 'quarter', 'intervalDays' => 90],
         ['interval' => 'year', 'intervalDays' => 365]
     ];
-    $bestInterval = $intervals[0];
-    $bestDifference = abs($targetDataPoints - ($totalDays / $intervals[0]['intervalDays']));
+    // Prefer an interval that lands 50-150 data points on the chart, but never
+    // fall back to daily buckets when the span is far larger than that.
+    $bestInterval = null;
+    $bestScore = null;
     foreach ($intervals as $interval)
     {
         $resultingPoints = $totalDays / $interval['intervalDays'];
         $difference = abs($targetDataPoints - $resultingPoints);
-        if ($resultingPoints >= 50 && $resultingPoints <= 150)
+        $inWindow = ($resultingPoints >= 50 && $resultingPoints <= 150);
+        $score = $inWindow ? $difference : 1000000 + $difference;
+        if ($bestScore === null || $score < $bestScore)
         {
-            if ($difference < $bestDifference)
-            {
-                $bestInterval = $interval;
-                $bestDifference = $difference;
-            }
+            $bestScore = $score;
+            $bestInterval = $interval;
         }
     }
     return $bestInterval;
